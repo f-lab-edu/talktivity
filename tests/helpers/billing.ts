@@ -27,7 +27,14 @@ export function billingHarness() {
   const wire: {
     respond: (request: Request) => Response | Promise<Response>;
     readonly requests: Request[];
-    products: { price_id: string; name: string; credits: number; active: boolean }[];
+    products: {
+      price_id: string;
+      name: string;
+      credits: number;
+      active: boolean;
+      id?: string;
+      amount?: number | null;
+    }[];
   } = {
     respond: (request) => {
       throw new Error(`Unexpected URL ${request.url}`);
@@ -49,6 +56,12 @@ export function billingHarness() {
       PADDLE_API_KEY: "paddle-test-key",
       PADDLE_WEBHOOK_SECRET: "webhook-test-secret",
       BILLING_TEST_USER_IDS: userId,
+      BILLING_MODE: "test",
+      PAYAPP_USERID: "merchant",
+      PAYAPP_LINKKEY: "key",
+      PAYAPP_LINKVAL: "value",
+      PAYAPP_REQUESTKEY: "request",
+      PAYAPP_PAY_TYPES: "",
       NEXT_PUBLIC_POSTHOG_KEY: "",
       NEXT_PUBLIC_POSTHOG_HOST: "",
       LLM_PROVIDER: "mock",
@@ -67,7 +80,13 @@ export function billingHarness() {
           return Response.json({ keys: [golden.publicJwk] });
         wire.requests.push(request.clone());
         if (new URL(request.url).pathname === "/rest/v1/products")
-          return Response.json(wire.products);
+          return Response.json(
+            wire.products.map((product) => ({
+              id: product.price_id,
+              amount: 4900,
+              ...product,
+            })),
+          );
         return wire.respond(request);
       }),
     );

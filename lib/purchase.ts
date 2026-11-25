@@ -19,7 +19,7 @@ export function checkPurchase(
   return elapsedMs >= purchasePollTimeoutMs ? "timeout" : "waiting";
 }
 
-const pendingBalanceSchema = z.coerce.number().int().nonnegative();
+const pendingBalanceSchema = z.coerce.number().int();
 
 export function savePendingPurchase(previousBalance: number) {
   try {

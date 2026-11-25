@@ -21,7 +21,6 @@ import {
 import { nicknameFromMetadata } from "@/lib/core/auth";
 import type { PaidReport as PaidReportContent } from "@/lib/core/billing/paid-report";
 import { loadLastRequest } from "@/lib/last-request";
-import { checkoutAvailable, openCheckout } from "@/lib/paddle";
 import { clearPendingPurchase, savePendingPurchase } from "@/lib/purchase";
 import { useCredits } from "@/lib/use-credits";
 
@@ -30,9 +29,8 @@ export const paywallSectionId = "paid-report-area";
 
 export function ResultPaywall() {
   const viewedTiers = useRef(new Set<number>());
-  const checkoutCompleted = useRef(false);
   const { session, ready } = useAuth();
-  const { credits, settled, purchase, confirmPurchase, setBalance } = useCredits(Boolean(session));
+  const { credits, settled, purchase, setBalance } = useCredits(Boolean(session));
   const [teaser, setTeaser] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [couponOpen, setCouponOpen] = useState(false);
@@ -98,7 +96,7 @@ export function ResultPaywall() {
     setBusy(true);
     setNotice("");
     track("checkout_start");
-    const created = await postCheckout(product.priceId, await analyticsDistinctId());
+    const created = await postCheckout(product.id, await analyticsDistinctId());
     if (!created.ok) {
       setBusy(false);
       setNotice(checkoutMessage(created.code));
@@ -106,18 +104,8 @@ export function ResultPaywall() {
     }
     // A checkout that leaves this page (app-to-app payment) is confirmed on re-entry from this value.
     savePendingPurchase(balance ?? 0);
-    checkoutCompleted.current = false;
     try {
-      await openCheckout(created.data.transactionId, (event) => {
-        if (event === "completed") {
-          checkoutCompleted.current = true;
-          track("checkout_complete");
-          void confirmPurchase();
-          return;
-        }
-        track("checkout_close");
-        if (!checkoutCompleted.current) clearPendingPurchase();
-      });
+      window.location.assign(created.data.payUrl);
     } catch (error) {
       if (!(error instanceof Error)) throw error;
       clearPendingPurchase();
@@ -161,7 +149,7 @@ export function ResultPaywall() {
       <section className="paywall" id={paywallSectionId} tabIndex={-1}>
         <div className="section-label">
           <h2>조금 더 궁금하다면</h2>
-          <Badge>{checkoutAvailable ? "리포트" : "곧 만나요"}</Badge>
+          <Badge>{credits?.products.length ? "리포트" : "곧 만나요"}</Badge>
         </div>
         {session && (
           <PaywallAccount

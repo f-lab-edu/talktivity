@@ -1,8 +1,8 @@
 import { creditsResponseSchema } from "@/lib/core/billing/contracts";
 import { authenticate } from "@/lib/server/auth";
 import { billingFailure, billingJson } from "@/lib/server/billing-http";
+import { purchaseProducts } from "@/lib/server/billing-orders";
 import { creditBalance } from "@/lib/server/billing-store";
-import { purchaseProducts } from "@/lib/server/paddle";
 
 export async function GET(request: Request) {
   try {

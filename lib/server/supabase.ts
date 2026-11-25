@@ -18,10 +18,45 @@ type LedgerRow = {
   readonly ref: string;
   readonly created_at: string;
 };
+type ProductRow = {
+  readonly id: string;
+  readonly price_id: string;
+  readonly name: string;
+  readonly amount: number | null;
+  readonly credits: number;
+  readonly active: boolean;
+  readonly sort: number;
+  readonly created_at: string;
+};
+type OrderRow = {
+  readonly id: string;
+  readonly user_id: string;
+  readonly product_id: string;
+  readonly amount: number;
+  readonly credits: number;
+  readonly phone: string | null;
+  readonly posthog_id: string | null;
+  readonly mul_no: string | null;
+  readonly status: "requested" | "paid" | "canceled" | "refunded";
+  readonly created_at: string;
+  readonly updated_at: string;
+};
 type Database = {
   public: {
     Views: Record<string, never>;
     Tables: {
+      products: {
+        Row: ProductRow;
+        Insert: Pick<ProductRow, "price_id" | "name" | "credits"> & Partial<ProductRow>;
+        Update: Partial<ProductRow>;
+        Relationships: [];
+      };
+      orders: {
+        Row: OrderRow;
+        Insert: Pick<OrderRow, "user_id" | "product_id" | "amount" | "credits"> & Partial<OrderRow>;
+        Update: Partial<OrderRow>;
+        Relationships: [];
+      };
       profiles: {
         Row: ProfileWrite & { readonly created_at: string };
         Insert: ProfileWrite;
@@ -42,6 +77,19 @@ type Database = {
       };
     };
     Functions: {
+      complete_order: {
+        Args: { p_order: string; p_mul_no: string; p_amount: number };
+        Returns: boolean;
+      };
+      settle_order: {
+        Args: {
+          p_order: string;
+          p_mul_no: string;
+          p_amount: number;
+          p_status: "canceled" | "refunded";
+        };
+        Returns: boolean;
+      };
       credit_balance: { Args: { p_user: string }; Returns: number };
       grant_credits: {
         Args: { p_user: string; p_delta: number; p_reason: string; p_ref: string };

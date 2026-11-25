@@ -6,7 +6,6 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { authEnabled } from "@/lib/auth-client";
 import type { Product } from "@/lib/billing-client";
-import { checkoutAvailable } from "@/lib/paddle";
 import { fallbackTier, formatPrice, reportTitle } from "@/lib/purchase";
 
 export type CardAction =
@@ -57,12 +56,11 @@ export function buildCards(
         action: { kind: "report" },
       },
     ];
-  if (!checkoutAvailable || products.length === 0)
-    return [{ ...fallback, action: { kind: "soon" } }];
+  if (products.length === 0) return [{ ...fallback, action: { kind: "soon" } }];
   return products.map((product) => {
     const price = formatPrice(product.amount, product.currency);
     return {
-      key: product.priceId,
+      key: product.id,
       title: product.name,
       price,
       tier: product.amount,

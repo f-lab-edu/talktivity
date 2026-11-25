@@ -1,7 +1,7 @@
 import { checkoutRequestSchema, checkoutResponseSchema } from "@/lib/core/billing/contracts";
 import { authenticate } from "@/lib/server/auth";
 import { billingError, billingFailure, billingJson } from "@/lib/server/billing-http";
-import { createTransaction } from "@/lib/server/paddle";
+import { createCheckout } from "@/lib/server/billing-orders";
 
 export async function POST(request: Request) {
   try {
@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return billingError("INVALID_INPUT", "결제 요청을 확인해 주세요.", 400);
     return billingJson(
       checkoutResponseSchema.parse({
-        transactionId: await createTransaction(user.id, parsed.data),
+        payUrl: await createCheckout(user.id, parsed.data, new URL(request.url).origin),
       }),
     );
   } catch (error) {

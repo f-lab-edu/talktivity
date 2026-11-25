@@ -7,7 +7,6 @@ import {
   databaseError,
   priceId,
   secret,
-  transactionId,
   userId,
 } from "./helpers/billing";
 
@@ -33,7 +32,7 @@ describe("인증과 크레딧", () => {
     expect(wire.requests).toHaveLength(0);
   });
   it("서버 키로 검증된 사용자의 음수 잔액도 반환한다", async () => {
-    vi.stubEnv("PADDLE_API_KEY", "");
+    vi.stubEnv("BILLING_MODE", "off");
     wire.respond = async (request) => {
       expect(request.url).toContain("/rpc/credit_balance");
       expect(request.headers.get("Authorization")).toBe(`Bearer ${secret}`);
@@ -49,7 +48,7 @@ describe("인증과 크레딧", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
   it("DB 내부 오류를 공개하지 않는다", async () => {
-    vi.stubEnv("PADDLE_API_KEY", "");
+    vi.stubEnv("BILLING_MODE", "off");
     wire.respond = () => databaseError("private secret", "42501");
     const { GET } = await import("../app/api/credits/route");
     const response = await GET(authenticatedRequest("/api/credits"));
@@ -60,64 +59,95 @@ describe("인증과 크레딧", () => {
 });
 
 describe("결제 생성", () => {
-  it.each(["sandbox", "production"])(
-    "%s API에 서버가 사용자와 상품을 지정한다",
-    async (environment) => {
-      vi.stubEnv("PADDLE_ENV", environment);
-      wire.respond = async (request) => {
-        expect(request.url).toBe(
-          `https://${environment === "sandbox" ? "sandbox-api" : "api"}.paddle.com/transactions`,
-        );
-        expect(request.headers.get("Authorization")).toBe("Bearer paddle-test-key");
-        expect(await request.json()).toEqual({
-          collection_mode: "automatic",
-          items: [{ price_id: priceId, quantity: 1 }],
-          custom_data: { userId, posthogId: "anonymous-analytics-id" },
-        });
-        return Response.json({ data: { id: transactionId } }, { status: 201 });
-      };
-      const { POST } = await import("../app/api/billing/checkout/route");
-      const response = await POST(
-        authenticatedRequest("/api/billing/checkout", {
-          priceId,
-          posthogId: "anonymous-analytics-id",
-        }),
-      );
-      expect(response.status).toBe(200);
-      expect(checkoutResponseSchema.parse(await response.json())).toEqual({ transactionId });
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
-    },
-  );
-  it.each(["PADDLE_ENV", "PADDLE_API_KEY", "PADDLE_WEBHOOK_SECRET"])(
-    "%s 없으면 503이다",
-    async (name) => {
-      vi.stubEnv(name, "");
-      const { POST } = await import("../app/api/billing/checkout/route");
-      const response = await POST(authenticatedRequest("/api/billing/checkout", { priceId }));
-      expect(response.status).toBe(503);
-      expect(await response.json()).toMatchObject({ error: { code: "BILLING_DISABLED" } });
-      expect(wire.requests).toHaveLength(0);
-    },
-  );
-  it.each([{}, { priceId, userId: "forged" }, { priceId, posthogId: "x".repeat(201) }])(
-    "잘못된 요청과 사용자 주입은 거절한다",
-    async (body) => {
-      const { POST } = await import("../app/api/billing/checkout/route");
-      expect((await POST(authenticatedRequest("/api/billing/checkout", body))).status).toBe(400);
-      expect(wire.requests).toHaveLength(0);
-    },
-  );
-  it("Paddle 장애는 재시도 없이 502로 반환한다", async () => {
-    wire.respond = () => Response.json({ error: "private vendor error" }, { status: 503 });
+  it.each(["test", "live"])("%s API에 서버가 사용자와 상품을 지정한다", async (environment) => {
+    vi.stubEnv("BILLING_MODE", environment);
+    let orderId = "";
+    wire.respond = async (request) => {
+      if (request.url.includes("/rest/v1/orders")) {
+        if (request.method === "POST") {
+          const body = await request.json();
+          orderId = body.id;
+          expect(body).toEqual({
+            id: expect.any(String),
+            user_id: userId,
+            product_id: priceId,
+            amount: 4900,
+            credits: 5,
+            posthog_id: "anonymous-analytics-id",
+          });
+          return new Response(null, { status: 201 });
+        }
+        expect(await request.json()).toEqual({ mul_no: "12345" });
+        expect(new URL(request.url).searchParams.get("id")).toBe(`eq.${orderId}`);
+        return Response.json({ id: orderId });
+      }
+      expect(request.url).toBe("https://api.payapp.kr/oapi/v2");
+      const form = new URLSearchParams(await request.text());
+      expect(form.get("var1")).toBe(orderId);
+      expect(form.get("price")).toBe("4900");
+      expect(form.get("returnurl")).toBe("https://app.example/#paid-report-area");
+      expect(form.get("feedbackurl")).toBe("https://app.example/api/billing/payapp-webhook");
+      return new Response("state=1&mul_no=12345&payurl=https://payapp.kr/pay/test");
+    };
     const { POST } = await import("../app/api/billing/checkout/route");
-    const response = await POST(authenticatedRequest("/api/billing/checkout", { priceId }));
+    const response = await POST(
+      authenticatedRequest("/api/billing/checkout", {
+        productId: priceId,
+        posthogId: "anonymous-analytics-id",
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(checkoutResponseSchema.parse(await response.json())).toEqual({
+      payUrl: "https://payapp.kr/pay/test",
+    });
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+  it.each([
+    "BILLING_MODE",
+    "PAYAPP_USERID",
+    "PAYAPP_LINKKEY",
+    "PAYAPP_LINKVAL",
+    "PAYAPP_REQUESTKEY",
+  ])("%s 없으면 503이다", async (name) => {
+    vi.stubEnv(name, "");
+    const { POST } = await import("../app/api/billing/checkout/route");
+    const response = await POST(
+      authenticatedRequest("/api/billing/checkout", { productId: priceId }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { code: "BILLING_DISABLED" } });
+    expect(wire.requests).toHaveLength(0);
+  });
+  it.each([
+    {},
+    { productId: priceId, userId: "forged" },
+    { productId: priceId, posthogId: "x".repeat(201) },
+    { productId: priceId, amount: 1000 },
+    { priceId },
+  ])("잘못된 요청과 사용자 주입은 거절한다", async (body) => {
+    const { POST } = await import("../app/api/billing/checkout/route");
+    expect((await POST(authenticatedRequest("/api/billing/checkout", body))).status).toBe(400);
+    expect(wire.requests).toHaveLength(0);
+  });
+  it("PayApp 장애는 재시도 없이 502로 반환한다", async () => {
+    wire.respond = (request) =>
+      request.url.includes("/rest/v1/orders")
+        ? new Response(null, { status: 201 })
+        : new Response("private vendor error", { status: 503 });
+    const { POST } = await import("../app/api/billing/checkout/route");
+    const response = await POST(
+      authenticatedRequest("/api/billing/checkout", { productId: priceId }),
+    );
     expect(response.status).toBe(502);
-    expect(wire.requests).toHaveLength(2);
+    expect(wire.requests).toHaveLength(3);
+    expect(JSON.stringify(await response.json())).not.toContain("private");
   });
   it.each([false, true])("비활성 또는 미등록 상품은 400이다: %s", async (missing) => {
     wire.products = missing ? [] : [{ price_id: priceId, name: "중지", credits: 5, active: false }];
     const { POST } = await import("../app/api/billing/checkout/route");
-    const response = await POST(authenticatedRequest("/api/billing/checkout", { priceId }));
+    const response = await POST(
+      authenticatedRequest("/api/billing/checkout", { productId: priceId }),
+    );
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: "PRODUCT_NOT_FOUND" } });
     expect(wire.requests.every((request) => !request.url.includes("paddle.com"))).toBe(true);

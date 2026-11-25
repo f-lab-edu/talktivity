@@ -12,9 +12,9 @@
       "items": {
         "type": "object",
         "properties": {
-          "priceId": {
+          "id": {
             "type": "string",
-            "pattern": "^pri_[a-z\\d]{26}$"
+            "pattern": "^[a-zA-Z0-9_-]{1,100}$"
           },
           "name": {
             "type": "string"
@@ -36,7 +36,7 @@
           }
         },
         "required": [
-          "priceId",
+          "id",
           "name",
           "credits",
           "amount",
