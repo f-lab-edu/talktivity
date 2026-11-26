@@ -13,8 +13,8 @@ export const payappWebhookSchema = z.object({
     .transform(Number)
     .pipe(z.number().int().min(1000).max(2147483647)),
   pay_state: z.string().regex(/^\d+$/),
-  hash: z.string().optional(),
-  responsedate: z.string().optional(),
+  hash: z.string().min(1),
+  responsedate: z.string().regex(/^\d{14}$/),
 });
 
 export type PayAppDecision = {
@@ -37,13 +37,10 @@ export function decidePayAppWebhook(
     return { kind: "invalid" };
   // A retry can be much older than 15 minutes. Authenticity, not freshness, is checked here.
   if (
-    input.hash !== undefined &&
-    (!input.responsedate ||
-      !/^\d{14}$/.test(input.responsedate) ||
-      !equalPayAppSecret(
-        input.hash,
-        payappHash(credentials.userid, input.responsedate, credentials.requestkey),
-      ))
+    !equalPayAppSecret(
+      input.hash,
+      payappHash(input.userid, input.responsedate, credentials.requestkey),
+    )
   )
     return { kind: "invalid" };
   switch (input.pay_state) {

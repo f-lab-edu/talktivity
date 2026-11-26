@@ -4,6 +4,7 @@ import { couponRedeemResponseSchema } from "../lib/core/billing/coupon";
 import {
   authenticatedRequest,
   billingHarness,
+  checkoutInput,
   databaseError,
   priceId,
   secret,
@@ -85,6 +86,7 @@ describe("결제 생성", () => {
       const form = new URLSearchParams(await request.text());
       expect(form.get("var1")).toBe(orderId);
       expect(form.get("price")).toBe("4900");
+      expect(form.get("recvphone")).toBe(checkoutInput.phone);
       expect(form.get("returnurl")).toBe("https://app.example/#paid-report-area");
       expect(form.get("feedbackurl")).toBe("https://app.example/api/billing/payapp-webhook");
       return new Response("state=1&mul_no=12345&payurl=https://payapp.kr/pay/test");
@@ -92,7 +94,8 @@ describe("결제 생성", () => {
     const { POST } = await import("../app/api/billing/checkout/route");
     const response = await POST(
       authenticatedRequest("/api/billing/checkout", {
-        productId: priceId,
+        ...checkoutInput,
+        phone: " 010-0000-0000 ",
         posthogId: "anonymous-analytics-id",
       }),
     );
@@ -111,22 +114,40 @@ describe("결제 생성", () => {
   ])("%s 없으면 503이다", async (name) => {
     vi.stubEnv(name, "");
     const { POST } = await import("../app/api/billing/checkout/route");
-    const response = await POST(
-      authenticatedRequest("/api/billing/checkout", { productId: priceId }),
-    );
+    const response = await POST(authenticatedRequest("/api/billing/checkout", checkoutInput));
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: { code: "BILLING_DISABLED" } });
     expect(wire.requests).toHaveLength(0);
   });
   it.each([
     {},
-    { productId: priceId, userId: "forged" },
-    { productId: priceId, posthogId: "x".repeat(201) },
-    { productId: priceId, amount: 1000 },
+    { ...checkoutInput, userId: "forged" },
+    { ...checkoutInput, posthogId: "x".repeat(201) },
+    { ...checkoutInput, amount: 1000 },
     { priceId },
   ])("잘못된 요청과 사용자 주입은 거절한다", async (body) => {
     const { POST } = await import("../app/api/billing/checkout/route");
     expect((await POST(authenticatedRequest("/api/billing/checkout", body))).status).toBe(400);
+    expect(wire.requests).toHaveLength(0);
+  });
+  it.each([
+    undefined,
+    null,
+    100,
+    "",
+    "010",
+    "02000000000",
+    "01200000000",
+    "010000000000",
+    "+821000000000",
+    "010abcd0000",
+  ])("휴대폰 번호가 없거나 잘못되면 결제 요청을 거절한다 (%#)", async (phone) => {
+    const { POST } = await import("../app/api/billing/checkout/route");
+    const response = await POST(
+      authenticatedRequest("/api/billing/checkout", { productId: priceId, phone }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "INVALID_INPUT" } });
     expect(wire.requests).toHaveLength(0);
   });
   it("PayApp 장애는 재시도 없이 502로 반환한다", async () => {
@@ -135,9 +156,7 @@ describe("결제 생성", () => {
         ? new Response(null, { status: 201 })
         : new Response("private vendor error", { status: 503 });
     const { POST } = await import("../app/api/billing/checkout/route");
-    const response = await POST(
-      authenticatedRequest("/api/billing/checkout", { productId: priceId }),
-    );
+    const response = await POST(authenticatedRequest("/api/billing/checkout", checkoutInput));
     expect(response.status).toBe(502);
     expect(wire.requests).toHaveLength(3);
     expect(JSON.stringify(await response.json())).not.toContain("private");
@@ -145,9 +164,7 @@ describe("결제 생성", () => {
   it.each([false, true])("비활성 또는 미등록 상품은 400이다: %s", async (missing) => {
     wire.products = missing ? [] : [{ price_id: priceId, name: "중지", credits: 5, active: false }];
     const { POST } = await import("../app/api/billing/checkout/route");
-    const response = await POST(
-      authenticatedRequest("/api/billing/checkout", { productId: priceId }),
-    );
+    const response = await POST(authenticatedRequest("/api/billing/checkout", checkoutInput));
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: { code: "PRODUCT_NOT_FOUND" } });
     expect(wire.requests.every((request) => !request.url.includes("paddle.com"))).toBe(true);

@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { authenticatedRequest, billingHarness, databaseError, priceId } from "./helpers/billing";
+import { payappHash } from "../lib/core/billing/payapp-hash";
+import {
+  authenticatedRequest,
+  billingHarness,
+  checkoutInput,
+  databaseError,
+  priceId,
+} from "./helpers/billing";
 
 vi.mock("server-only", () => ({}));
 const wire = billingHarness();
@@ -19,6 +26,8 @@ function webhook(fields: Record<string, string> = {}, raw?: string) {
         mul_no: "12345",
         price: "4900",
         pay_state: "4",
+        responsedate: "20260101000000",
+        hash: payappHash("merchant", "20260101000000", "request"),
         ...fields,
       }),
   });
@@ -127,6 +136,16 @@ describe("PayApp 웹훅 HTTP", () => {
       expect(wire.requests).toHaveLength(0);
     },
   );
+  it.each(["hash", "responsedate"])("%s 누락은 저장소 조회 전에 거절한다", async (field) => {
+    const request = webhook();
+    const form = new URLSearchParams(await request.text());
+    form.delete(field);
+    const { POST } = await import("../app/api/billing/payapp-webhook/route");
+    const response = await POST(webhook({}, form.toString()));
+    expect(response.status).toBe(400);
+    expect(await response.text()).toBe("FAIL");
+    expect(wire.requests).toHaveLength(0);
+  });
   it("설정 누락 시 웹훅을 승인하지 않는다", async () => {
     vi.stubEnv("PAYAPP_REQUESTKEY", "");
     const { POST } = await import("../app/api/billing/payapp-webhook/route");
@@ -174,9 +193,7 @@ describe("PayApp 크레딧 상품과 주문 저장 실패", () => {
         : new Response(null, { status: 201 });
     };
     const { POST } = await import("../app/api/billing/checkout/route");
-    const response = await POST(
-      authenticatedRequest("/api/billing/checkout", { productId: priceId }),
-    );
+    const response = await POST(authenticatedRequest("/api/billing/checkout", checkoutInput));
     expect(response.status).toBe(500);
     expect(JSON.stringify(await response.json())).not.toContain("payapp.kr");
     expect(wire.requests.filter((request) => request.url.includes("api.payapp.kr"))).toHaveLength(
@@ -186,9 +203,7 @@ describe("PayApp 크레딧 상품과 주문 저장 실패", () => {
   it("test 허용 계정도 가격 미설정 상품은 구매할 수 없다", async () => {
     wire.products = [{ price_id: priceId, amount: null, name: "준비", credits: 1, active: true }];
     const { POST } = await import("../app/api/billing/checkout/route");
-    const response = await POST(
-      authenticatedRequest("/api/billing/checkout", { productId: priceId }),
-    );
+    const response = await POST(authenticatedRequest("/api/billing/checkout", checkoutInput));
     expect(response.status).toBe(400);
     expect(wire.requests).toHaveLength(1);
   });

@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { authenticatedRequest, billingHarness, priceId, userId } from "./helpers/billing";
+import {
+  authenticatedRequest,
+  billingHarness,
+  checkoutInput,
+  priceId,
+  userId,
+} from "./helpers/billing";
 
 vi.mock("server-only", () => ({}));
 const wire = billingHarness();
@@ -129,9 +135,7 @@ describe("PayApp 구매 제한", () => {
         products: [],
       });
       const { POST } = await import("../app/api/billing/checkout/route");
-      const response = await POST(
-        authenticatedRequest("/api/billing/checkout", { productId: priceId }),
-      );
+      const response = await POST(authenticatedRequest("/api/billing/checkout", checkoutInput));
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ error: { code: "BILLING_UNAVAILABLE" } });
       expect(wire.requests).toHaveLength(1);
@@ -153,8 +157,8 @@ describe("PayApp 구매 제한", () => {
       products: [{ id: priceId, amount: 4900, currency: "KRW" }],
     });
     const { POST } = await import("../app/api/billing/checkout/route");
-    expect(
-      (await POST(authenticatedRequest("/api/billing/checkout", { productId: priceId }))).status,
-    ).toBe(200);
+    expect((await POST(authenticatedRequest("/api/billing/checkout", checkoutInput))).status).toBe(
+      200,
+    );
   });
 });

@@ -19,6 +19,7 @@ import {
   reportMessage,
 } from "@/lib/billing-client";
 import { nicknameFromMetadata } from "@/lib/core/auth";
+import { checkoutPhoneSchema } from "@/lib/core/billing/contracts";
 import type { PaidReport as PaidReportContent } from "@/lib/core/billing/paid-report";
 import { loadLastRequest } from "@/lib/last-request";
 import { clearPendingPurchase, savePendingPurchase } from "@/lib/purchase";
@@ -36,6 +37,7 @@ export function ResultPaywall() {
   const [couponOpen, setCouponOpen] = useState(false);
   const [restored, setRestored] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [phone, setPhone] = useState("");
   const [notice, setNotice] = useState("");
   const [report, setReport] = useState<PaidReportContent | null>(null);
   const balance = credits?.balance ?? null;
@@ -93,10 +95,12 @@ export function ResultPaywall() {
     setReport(result.data.report.content);
   }
   async function startCheckout(product: Product) {
+    const parsed = checkoutPhoneSchema.safeParse(phone);
+    if (busy || !parsed.success) return;
     setBusy(true);
     setNotice("");
     track("checkout_start");
-    const created = await postCheckout(product.id, await analyticsDistinctId());
+    const created = await postCheckout(product.id, parsed.data, await analyticsDistinctId());
     if (!created.ok) {
       setBusy(false);
       setNotice(checkoutMessage(created.code));
@@ -164,6 +168,8 @@ export function ResultPaywall() {
             key={card.key}
             card={card}
             busy={busy}
+            phone={phone}
+            onPhoneChange={setPhone}
             disabled={(authEnabled && !ready) || awaitingCredits}
             onClick={onCardClick}
             onView={viewCard}

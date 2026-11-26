@@ -64,7 +64,7 @@ All user-facing copy is Korean. Mobile-first: content column `max-w-[480px] mx-a
 | `SUPABASE_SECRET_KEY` | Profile API returns 503; analysis and sharing remain available |
 | `REPORT_SYSTEM_PROMPT` | Warn once and generate the deterministic paid report mock, like a missing LLM provider key |
 | `BILLING_MODE` (`off`/`test`/`live`) | Server-only. Unset or missing PayApp credentials mean `off`: `products: []` (UI shows "coming soon"), checkout returns 503. `test`: only `BILLING_TEST_USER_IDS` can buy, others get `products: []`. `live`: every signed-in user. |
-| `PAYAPP_USERID`, `PAYAPP_LINKKEY`, `PAYAPP_LINKVAL`, `PAYAPP_REQUESTKEY` | PayApp merchant ID, link key/value (webhook verification) and request key (request `hash`). Server-only; credits, coupons and reports work without them. |
+| `PAYAPP_USERID`, `PAYAPP_LINKKEY`, `PAYAPP_LINKVAL`, `PAYAPP_REQUESTKEY` | PayApp merchant ID, link key/value and request key (webhook `hash` verification). Server-only; credits, coupons and reports work without them. |
 | `PAYAPP_PAY_TYPES` | Allowed payment methods, default `card,rbank,naverpay` (credit card, bank transfer, Naver Pay). |
 | `BILLING_TEST_USER_IDS` | Comma-separated UUID allowlist for `test` mode; defaults to no users. |
 
@@ -73,14 +73,18 @@ Only active products are listed, ordered by `sort`. The price (`amount`, KRW won
 server-side `products` table, never from the client. `BILLING_MODE` `off`, or `test` for a user outside
 the allowlist, yields `products: []`; the UI decides "coming soon" only from that empty list.
 
-PayApp flow: `POST /api/billing/checkout` accepts `{ productId, posthogId? }`, creates an `orders` row,
-calls PayApp `payrequest` from the server (with `hash = sha256(userid + requestdate + requestkey)`,
-`feedbackurl`, `var1` = order id, `checkretry=y`) and returns `{ payUrl }`; the browser then moves to
+PayApp flow: `POST /api/billing/checkout` accepts `{ productId, phone, posthogId? }`, strips spaces
+and hyphens from `phone`, and requires a Korean mobile number matching `^01[016789]\d{7,8}$`.
+It creates an `orders` row and calls PayApp `payrequest` from the server (with `recvphone`,
+`feedbackurl`, `var1` = order id, `checkretry=y`, without `requestdate` or `hash`).
+The phone is passed only to PayApp for payment processing and is never stored by the service
+(`orders.phone` remains null). The API returns `{ payUrl }`; the browser then moves to
 `payurl`. An unknown or inactive product returns 400 `PRODUCT_NOT_FOUND`; `off` or a non-tester
 receives 503/403. Payment success is decided only by the webhook, never by the return page.
 
 `POST /api/billing/payapp-webhook` (form-encoded) verifies `userid`, `linkkey`, `linkval` and the
-order amount (and `hash` when sent), then branches on `pay_state`: `4` grants credits atomically
+order amount, and requires a 14-digit `responsedate` and `hash = sha256(userid + responsedate + requestkey)`
+with constant-time hash comparison, then branches on `pay_state`: `4` grants credits atomically
 (idempotent by `mul_no`); `9`/`64`/`70`/`71` revoke the purchase's credits; `8`/`32` cancel the
 unpaid order; anything else is ignored. It answers `SUCCESS`, or `FAIL` on a storage error so PayApp
 retries. Refunds: cancel before settlement (`paycancel`), after settlement the seller returns the
@@ -248,8 +252,8 @@ returns 503 `AUTH_DISABLED`, missing/invalid authentication returns 401.
 | Method and path | Request and response |
 |---|---|
 | `GET /api/credits` | `{ balance }`, including negative balances after refunds |
-| `POST /api/billing/checkout` | `{ productId, posthogId?: string <=200 }` → `{ payUrl }`; server supplies the authenticated user, DB price and quantity 1 |
-| `POST /api/billing/payapp-webhook` | PayApp form fields (`userid`, `linkkey`, `linkval`, `mul_no`, `price`, `pay_state`, `var1`) → plain `SUCCESS`; failed verification is not processed, storage failure `FAIL` for retry |
+| `POST /api/billing/checkout` | `{ productId, phone, posthogId?: string <=200 }` → `{ payUrl }`; phone is normalized and validated as above, invalid input returns 400 `INVALID_INPUT`; server supplies the authenticated user, DB price and quantity 1 |
+| `POST /api/billing/payapp-webhook` | PayApp form fields (`userid`, `linkkey`, `linkval`, `responsedate`, `hash`, `mul_no`, `price`, `pay_state`, `var1`) → plain `SUCCESS`; failed verification is not processed, storage failure `FAIL` for retry |
 | `POST /api/coupons/redeem` | `{ code }` → `{ credited, balance }`; trim, uppercase and remove whitespace before validation (`A-Z`, digits, hyphens, 4–32 chars); 5 attempts / 10 minutes per user ID |
 | `POST /api/reports` | Analyze request → `{ report: { id, content, createdAt }, balance }`; balance check before LLM, 3 attempts / 10 minutes per user ID, shared global LLM cap, PII masking, generation, atomic DB save and debit |
 | `GET /api/reports` | `{ reports: [{ id, headline, createdAt }] }`, own reports only, newest first, limit 50 |

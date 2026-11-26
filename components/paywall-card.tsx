@@ -2,10 +2,11 @@
 
 import { Check, LockKeyhole } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { authEnabled } from "@/lib/auth-client";
 import type { Product } from "@/lib/billing-client";
+import { checkoutPhoneSchema } from "@/lib/core/billing/contracts";
 import { fallbackTier, formatPrice, reportTitle } from "@/lib/purchase";
 
 export type CardAction =
@@ -74,16 +75,24 @@ export function PaywallCardView({
   card,
   disabled,
   busy,
+  phone,
+  onPhoneChange,
   onClick,
   onView,
 }: {
   readonly card: PaywallCard;
   readonly disabled: boolean;
   readonly busy: boolean;
+  readonly phone: string;
+  readonly onPhoneChange: (phone: string) => void;
   readonly onClick: (card: PaywallCard) => void;
   readonly onView: (tier: number) => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
+  const phoneId = useId();
+  const [phoneTouched, setPhoneTouched] = useState(false);
+  const validPhone = checkoutPhoneSchema.safeParse(phone).success;
+  const phoneError = (phoneTouched || phone.length > 0) && !validPhone;
   const { tier } = card;
   useEffect(() => {
     const target = element.current;
@@ -118,7 +127,38 @@ export function PaywallCardView({
         ))}
       </ul>
       <p className="teaser-limit">대화에 드러난 만큼만 해석해요. 상대의 마음을 확정하지 않아요.</p>
-      <Button className="full-width" disabled={disabled || busy} onClick={() => onClick(card)}>
+      {card.action.kind === "checkout" && (
+        <div className="checkout-phone">
+          <label htmlFor={phoneId}>결제 안내를 받을 휴대폰 번호</label>
+          <input
+            id={phoneId}
+            className="text-field"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="tel"
+            placeholder="01012345678"
+            value={phone}
+            disabled={disabled || busy}
+            aria-invalid={phoneError}
+            aria-describedby={`${phoneId}-notice${phoneError ? ` ${phoneId}-error` : ""}`}
+            onChange={(event) => onPhoneChange(event.target.value)}
+            onBlur={() => setPhoneTouched(true)}
+          />
+          <p id={`${phoneId}-notice`} className="checkout-notice">
+            번호는 결제 처리를 위해 PayApp에 전달되며, 톡티비티는 저장하지 않아요.
+          </p>
+          {phoneError && (
+            <p id={`${phoneId}-error`} role="status">
+              휴대폰 번호를 확인해 주세요.
+            </p>
+          )}
+        </div>
+      )}
+      <Button
+        className="full-width"
+        disabled={disabled || busy || (card.action.kind === "checkout" && !validPhone)}
+        onClick={() => onClick(card)}
+      >
         {busy ? "잠시만요..." : card.label}
       </Button>
       {card.action.kind === "checkout" && (

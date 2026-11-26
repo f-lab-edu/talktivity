@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { payappHash } from "../lib/core/billing/payapp-hash";
 import { decidePayAppWebhook, payappWebhookSchema } from "../lib/core/billing/payapp-webhook";
-import { billingHarness, userId } from "./helpers/billing";
+import { billingHarness, checkoutInput, userId } from "./helpers/billing";
 
 vi.mock("server-only", () => ({}));
 const wire = billingHarness();
@@ -16,6 +16,8 @@ const feedback = {
   price: "4900",
   mul_no: "12345",
   pay_state: "4",
+  responsedate: "20260101000000",
+  hash: payappHash("merchant", "20260101000000", "request"),
 };
 
 describe("PayApp 웹훅 검증", () => {
@@ -77,26 +79,33 @@ describe("PayApp 웹훅 검증", () => {
       ),
     ).toEqual({ kind: "grant" });
   });
-  it.each([
-    { hash: "" },
-    { hash: "bad", responsedate: "20261125000000" },
-    { hash: "a".repeat(64) },
-    { hash: "a".repeat(64), responsedate: "bad" },
-  ])("해시가 있으면 날짜와 해시를 모두 검증한다: %j", (fields) => {
-    expect(
-      decidePayAppWebhook(
-        payappWebhookSchema.parse({ ...feedback, ...fields }),
-        order,
-        credentials,
-      ),
-    ).toEqual({ kind: "invalid" });
-  });
-  it.each([{ price: "4900.5" }, { price: "-4900" }, { var1: "invalid" }, { mul_no: "x" }])(
-    "외부 필드 형식을 거절한다: %j",
+  it.each([{ hash: "bad", responsedate: "20261125000000" }, { hash: "a".repeat(64) }])(
+    "일치하지 않는 해시는 거절한다: %j",
     (fields) => {
-      expect(payappWebhookSchema.safeParse({ ...feedback, ...fields }).success).toBe(false);
+      expect(
+        decidePayAppWebhook(
+          payappWebhookSchema.parse({ ...feedback, ...fields }),
+          order,
+          credentials,
+        ),
+      ).toEqual({ kind: "invalid" });
     },
   );
+  it.each([
+    { price: "4900.5" },
+    { price: "-4900" },
+    { var1: "invalid" },
+    { mul_no: "x" },
+    { hash: undefined },
+    { hash: "" },
+    { responsedate: undefined },
+    { responsedate: "" },
+    { responsedate: "2026112500000" },
+    { responsedate: "202611250000000" },
+    { responsedate: "2026112500000x" },
+  ])("외부 필드 형식을 거절한다: %j", (fields) => {
+    expect(payappWebhookSchema.safeParse({ ...feedback, ...fields }).success).toBe(false);
+  });
 });
 
 describe("PayApp 서버 설정과 요청", () => {
@@ -125,42 +134,45 @@ describe("PayApp 서버 설정과 요청", () => {
     vi.stubEnv("BILLING_MODE", "live");
     expect(userCanPurchase(order.id)).toBe(true);
   });
-  it.each(["", "card,rbank"])("서버 가격·해시·복귀 방법을 form으로 전송한다: %s", async (types) => {
-    vi.stubEnv("PAYAPP_PAY_TYPES", types);
-    wire.respond = async (request) => {
-      expect(request.url).toBe("https://api.payapp.kr/oapi/v2");
-      const form = new URLSearchParams(await request.text());
-      expect(Object.fromEntries(form)).toMatchObject({
-        cmd: "payrequest",
-        userid: "merchant",
-        price: "4900",
-        var1: order.id,
-        smsuse: "n",
-        checkretry: "y",
-        skip_cstpage: "n",
-        requestdate: "20261120090000",
-        openpaytype: types || "card,rbank,naverpay",
-        hash: payappHash("merchant", "20261120090000", "request"),
-        returnurl: "https://app.example/#paid-report-area",
-        feedbackurl: "https://app.example/api/billing/payapp-webhook",
-      });
-      expect(form.has("requestkey")).toBe(false);
-      expect(form.has("linkval")).toBe(false);
-      expect(form.has("recvphone")).toBe(false);
-      return new Response("state=1&mul_no=12345&payurl=https%3A%2F%2Fpayapp.kr%2Fpay%2Fabc");
-    };
-    const { requestPayment } = await import("../lib/server/payapp");
-    expect(
-      await requestPayment({
-        orderId: order.id,
-        name: "리포트",
-        amount: 4900,
-        phone: null,
-        returnUrl: "https://app.example/#paid-report-area",
-        feedbackUrl: "https://app.example/api/billing/payapp-webhook",
-      }),
-    ).toEqual({ mulNo: "12345", payUrl: "https://payapp.kr/pay/abc" });
-  });
+  it.each(["", "card,rbank"])(
+    "서버 가격·연락처·복귀 방법을 form으로 전송한다: %s",
+    async (types) => {
+      vi.stubEnv("PAYAPP_PAY_TYPES", types);
+      wire.respond = async (request) => {
+        expect(request.url).toBe("https://api.payapp.kr/oapi/v2");
+        const form = new URLSearchParams(await request.text());
+        expect(Object.fromEntries(form)).toMatchObject({
+          cmd: "payrequest",
+          userid: "merchant",
+          price: "4900",
+          var1: order.id,
+          smsuse: "n",
+          checkretry: "y",
+          skip_cstpage: "n",
+          recvphone: checkoutInput.phone,
+          openpaytype: types || "card,rbank,naverpay",
+          returnurl: "https://app.example/#paid-report-area",
+          feedbackurl: "https://app.example/api/billing/payapp-webhook",
+        });
+        expect(form.has("requestkey")).toBe(false);
+        expect(form.has("linkval")).toBe(false);
+        expect(form.has("requestdate")).toBe(false);
+        expect(form.has("hash")).toBe(false);
+        return new Response("state=1&mul_no=12345&payurl=https%3A%2F%2Fpayapp.kr%2Fpay%2Fabc");
+      };
+      const { requestPayment } = await import("../lib/server/payapp");
+      expect(
+        await requestPayment({
+          orderId: order.id,
+          name: "리포트",
+          amount: 4900,
+          phone: checkoutInput.phone,
+          returnUrl: "https://app.example/#paid-report-area",
+          feedbackUrl: "https://app.example/api/billing/payapp-webhook",
+        }),
+      ).toEqual({ mulNo: "12345", payUrl: "https://payapp.kr/pay/abc" });
+    },
+  );
   it.each([
     "state=0&errorMessage=private",
     "state=1&mul_no=x&payurl=https://payapp.kr/pay/abc",
@@ -174,7 +186,7 @@ describe("PayApp 서버 설정과 요청", () => {
         orderId: order.id,
         name: "리포트",
         amount: 4900,
-        phone: null,
+        phone: checkoutInput.phone,
         returnUrl: "https://app.example/",
         feedbackUrl: "https://app.example/hook",
       }),

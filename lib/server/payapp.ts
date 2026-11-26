@@ -1,7 +1,6 @@
 import "server-only";
 import { z } from "zod";
 import { payUrlSchema } from "@/lib/core/billing/contracts";
-import { payappHash } from "@/lib/core/billing/payapp-hash";
 
 export class PayAppError extends Error {
   constructor(
@@ -58,21 +57,14 @@ export async function requestPayment(input: {
   readonly amount: number;
   readonly returnUrl: string;
   readonly feedbackUrl: string;
-  readonly phone: string | null;
+  readonly phone: string;
 }) {
   const config = payappConfig();
   if (!config) throw new PayAppError("BILLING_DISABLED");
-  // PayApp timestamps are Korea local time, independent of the deployment's timezone.
-  const requestdate = new Date(Date.now() + 9 * 60 * 60_000)
-    .toISOString()
-    .slice(0, 19)
-    .replace(/\D/g, "");
   const body = new URLSearchParams({
     cmd: "payrequest",
     userid: config.userid,
     linkkey: config.linkkey,
-    requestdate,
-    hash: payappHash(config.userid, requestdate, config.requestkey),
     goodname: input.name,
     price: String(input.amount),
     var1: input.orderId,
@@ -82,7 +74,7 @@ export async function requestPayment(input: {
     smsuse: "n",
     checkretry: "y",
     skip_cstpage: "n",
-    ...(input.phone ? { recvphone: input.phone } : {}),
+    recvphone: input.phone,
   });
   try {
     // Never retry creation: the first request may already have created a payable transaction.

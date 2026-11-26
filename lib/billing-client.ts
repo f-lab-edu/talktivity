@@ -52,8 +52,8 @@ export const getReport = (id: string) =>
   call(`/api/reports/${encodeURIComponent(id)}`, reportResponseSchema);
 export const postCoupon = (code: string) =>
   call("/api/coupons/redeem", couponRedeemResponseSchema, post({ code }));
-export const postCheckout = (productId: string, posthogId: string | undefined) =>
-  call("/api/billing/checkout", checkoutResponseSchema, post({ productId, posthogId }));
+export const postCheckout = (productId: string, phone: string, posthogId: string | undefined) =>
+  call("/api/billing/checkout", checkoutResponseSchema, post({ productId, phone, posthogId }));
 // Report generation runs the model twice at worst, so it gets a longer budget than other calls.
 export const postReport = (request: AnalysisRequest) =>
   call(

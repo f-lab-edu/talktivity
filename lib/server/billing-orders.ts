@@ -23,7 +23,11 @@ export async function purchaseProducts(userId: string) {
 
 export async function createCheckout(
   userId: string,
-  input: { readonly productId: string; readonly posthogId?: string | undefined },
+  input: {
+    readonly productId: string;
+    readonly phone: string;
+    readonly posthogId?: string | undefined;
+  },
   origin: string,
 ) {
   if (billingMode() === "off") throw new PayAppError("BILLING_DISABLED");
@@ -46,7 +50,7 @@ export async function createCheckout(
     orderId,
     name: product.name,
     amount: product.amount,
-    phone: null,
+    phone: input.phone,
     returnUrl: new URL("/#paid-report-area", origin).href,
     feedbackUrl: new URL("/api/billing/payapp-webhook", origin).href,
   });

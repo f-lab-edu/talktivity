@@ -6,6 +6,7 @@ import golden from "../golden/auth-token-es256.json";
 export const supabaseUrl = "https://example.supabase.co";
 export const secret = "sb_secret_test";
 export const priceId = "pri_01gsz8z1q1n00f12qt82y31smh";
+export const checkoutInput = { productId: priceId, phone: "01000000000" } as const;
 export const transactionId = "txn_01h04vsbhqc62t8hmd4z3b578c";
 export const adjustmentId = "adj_01ghvjt9dbpnndeqjve8cktgqs";
 export const reportId = "11111111-1111-4111-8111-111111111111";

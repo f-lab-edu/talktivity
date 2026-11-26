@@ -38,9 +38,14 @@ export const creditsResponseSchema = z
     ),
   })
   .strict();
+export const checkoutPhoneSchema = z
+  .string()
+  .overwrite((value) => value.replace(/[\s-]/g, ""))
+  .regex(/^01[016789]\d{7,8}$/, "휴대폰 번호를 확인해 주세요.");
 export const checkoutRequestSchema = z
   .object({
     productId: productIdSchema,
+    phone: checkoutPhoneSchema,
     posthogId: z.string().max(200).optional(),
   })
   .strict();
