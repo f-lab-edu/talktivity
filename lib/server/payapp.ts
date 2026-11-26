@@ -28,7 +28,7 @@ export function payappConfig() {
     linkkey,
     linkval,
     requestkey,
-    payTypes: process.env.PAYAPP_PAY_TYPES?.trim() || "card,rbank,naverpay",
+    payTypes: process.env.PAYAPP_PAY_TYPES?.trim() || "card,rbank,naverpay,applepay,payco",
   };
 }
 

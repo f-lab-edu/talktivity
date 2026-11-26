@@ -65,7 +65,7 @@ All user-facing copy is Korean. Mobile-first: content column `max-w-[480px] mx-a
 | `REPORT_SYSTEM_PROMPT` | Warn once and generate the deterministic paid report mock, like a missing LLM provider key |
 | `BILLING_MODE` (`off`/`test`/`live`) | Server-only. Unset or missing PayApp credentials mean `off`: `products: []` (UI shows "coming soon"), checkout returns 503. `test`: only `BILLING_TEST_USER_IDS` can buy, others get `products: []`. `live`: every signed-in user. |
 | `PAYAPP_USERID`, `PAYAPP_LINKKEY`, `PAYAPP_LINKVAL`, `PAYAPP_REQUESTKEY` | PayApp merchant ID, link key/value and request key (webhook `hash` verification). Server-only; credits, coupons and reports work without them. |
-| `PAYAPP_PAY_TYPES` | Allowed payment methods, default `card,rbank,naverpay` (credit card, bank transfer, Naver Pay). |
+| `PAYAPP_PAY_TYPES` | Allowed payment methods, default `card,rbank,naverpay,applepay,payco` (credit card, bank transfer, Naver Pay, Apple Pay, PAYCO). |
 | `BILLING_TEST_USER_IDS` | Comma-separated UUID allowlist for `test` mode; defaults to no users. |
 
 `GET /api/credits` returns `{ balance, products: [{ id, name, credits, amount, currency }] }`.

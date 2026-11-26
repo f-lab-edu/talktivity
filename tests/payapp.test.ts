@@ -150,7 +150,7 @@ describe("PayApp 서버 설정과 요청", () => {
           checkretry: "y",
           skip_cstpage: "n",
           recvphone: checkoutInput.phone,
-          openpaytype: types || "card,rbank,naverpay",
+          openpaytype: types || "card,rbank,naverpay,applepay,payco",
           returnurl: "https://app.example/#paid-report-area",
           feedbackurl: "https://app.example/api/billing/payapp-webhook",
         });
