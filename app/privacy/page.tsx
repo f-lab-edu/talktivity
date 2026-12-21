@@ -34,12 +34,17 @@ export default function PrivacyPage() {
         <ul>
           <li>카카오 로그인: 카카오 고유 ID, 닉네임</li>
           <li>구글 로그인: 이메일, 이름, 닉네임</li>
+          <li>결제 처리: 휴대폰 번호(PayApp 전달용)</li>
           <li>
             서비스 이용 기록: 크레딧 증감 내역(사유·거래 식별값), 쿠폰 사용 내역, 생성된 리포트 내용
           </li>
           <li>행동 분석 이벤트: 서비스 이용 이벤트와 IP 주소 등 접속 정보(PostHog)</li>
           <li>요청 제한을 위한 IP 주소(Upstash Redis)</li>
         </ul>{" "}
+        <p>
+          결제를 위해 입력한 휴대폰 번호는 결제 처리 시 페이앱(PayApp)에만 전달하며, 톡티비티는 번호
+          자체를 저장하지 않습니다.
+        </p>
         <p>
           분석을 위해 입력한 대화 텍스트와 캡처 이미지는 서버에 저장하지 않으며 로그에도 남기지
           않습니다. 분석 요청 시 전화번호·이메일·URL·계좌번호로 보이는 숫자열은 마스킹하고 대화 상대
@@ -72,8 +77,8 @@ export default function PrivacyPage() {
       <section>
         <h2>5. 개인정보의 제3자 제공</h2>
         <p>
-          판매자는 개인정보를 제3자에게 제공하지 않습니다. 다만 결제는 Paddle.com이
-          판매기록자(Merchant of Record)로서 결제 정보를 직접 수집·처리합니다.
+          판매자는 개인정보를 제3자에게 제공하지 않습니다. 결제 처리는 아래 6항과 같이 결제대행사인
+          페이앱(PayApp)에 위탁합니다.
         </p>
       </section>
       <section>
@@ -112,12 +117,12 @@ export default function PrivacyPage() {
                 <td>분석 처리 후 제공사 정책에 따름</td>
               </tr>
               <tr>
-                <td>Paddle.com(Merchant of Record)</td>
-                <td>영국 및 결제 처리 국가</td>
-                <td>결제 정보, 이메일, 거래 내역</td>
-                <td>결제, 청구서 발행, 세금 처리</td>
+                <td>페이앱(PayApp)</td>
+                <td>대한민국</td>
+                <td>휴대폰 번호, 결제 정보(결제수단 정보, 결제 금액, 승인·취소 내역)</td>
+                <td>결제 처리(휴대폰 번호를 PayApp에 전달, 서비스 자체 저장 없음)</td>
                 <td>결제 시 네트워크 전송</td>
-                <td>관련 법령 및 Paddle 정책에 따름</td>
+                <td>관련 법령 및 페이앱 정책에 따름</td>
               </tr>
               <tr>
                 <td>PostHog</td>

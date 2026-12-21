@@ -41,6 +41,10 @@
 .coupon-form .button {
   margin-top: 12px;
 }
+.checkout-phone {
+  display: grid;
+  gap: 6px;
+}
 .paid-report {
   margin-top: 32px;
   padding: 24px 20px;

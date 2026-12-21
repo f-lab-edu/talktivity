@@ -78,19 +78,13 @@ export default function TermsPage() {
             생성된 리포트가 저장될 때에만 차감되고, 생성에 실패하면 차감되지 않습니다.
           </li>
           <li>
-            주문 절차는 온라인 재판매자(reseller)인 Paddle.com이 수행하며, Paddle.com이 모든 주문의
-            판매기록자(Merchant of Record)입니다.
+            크레딧은 판매자(개인, 사업자등록 없음)가 이용자에게 직접 판매합니다. 결제 처리는
+            결제대행사인 페이앱(PayApp)에 위탁하며, 결제수단은 신용카드, 계좌이체, 네이버페이,
+            애플페이, 페이코입니다.
           </li>
           <li>
-            결제, 청구, 세금 처리는 Paddle의 구매자 약관(
-            <a
-              href="https://www.paddle.com/legal/checkout-buyer-terms"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Paddle Checkout Buyer Terms
-            </a>
-            )에 따릅니다.
+            결제 금액과 지급되는 크레딧 수량은 결제 전에 안내하는 내용에 따릅니다. 결제가 완료되면
+            해당 크레딧이 지급됩니다.
           </li>
         </ul>
       </section>

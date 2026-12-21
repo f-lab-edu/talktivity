@@ -15,6 +15,7 @@ try {
     "supabase/migrations/0001_profiles.sql",
     "supabase/migrations/0002_billing.sql",
     "supabase/migrations/0003_products.sql",
+    "supabase/migrations/0004_payapp.sql",
   ]) {
     await $`${compose} exec -T db psql -U postgres -d talktivity_test -v ON_ERROR_STOP=1 < ${Bun.file(path)}`;
   }

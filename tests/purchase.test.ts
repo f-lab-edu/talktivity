@@ -1,5 +1,29 @@
-import { describe, expect, it } from "vitest";
-import { checkPurchase, formatPrice, purchasePollTimeoutMs } from "../lib/purchase";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  checkPurchase,
+  clearPendingPurchase,
+  formatPrice,
+  loadPendingPurchase,
+  purchasePollTimeoutMs,
+  savePendingPurchase,
+} from "../lib/purchase";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("외부 결제 복귀 시 음수 잔액도 복원하여 기존 잔액 폴링에 사용한다", () => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    setItem: (key: string, value: string) => storage.set(key, value),
+    getItem: (key: string) => storage.get(key) ?? null,
+    removeItem: (key: string) => storage.delete(key),
+  });
+  savePendingPurchase(-2);
+  const previous = loadPendingPurchase();
+  expect(previous).toBe(-2);
+  expect(checkPurchase(previous ?? 0, -1, 0)).toBe("credited");
+  clearPendingPurchase();
+  expect(loadPendingPurchase()).toBeNull();
+});
 
 describe("checkPurchase", () => {
   it.each([

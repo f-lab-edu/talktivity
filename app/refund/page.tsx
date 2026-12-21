@@ -13,16 +13,9 @@ export default function RefundPage() {
       <section>
         <h2>1. 결제 처리</h2>
         <p>
-          모든 결제는 Paddle.com이 처리합니다. 주문 절차는 온라인 재판매자(reseller)인 Paddle.com이
-          수행하며, Paddle.com이 모든 주문의 판매기록자(Merchant of Record)입니다. Paddle의{" "}
-          <a
-            href="https://www.paddle.com/legal/refund-policy"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            환불정책
-          </a>
-          이 함께 적용되며, 환불금은 원래 결제수단으로 반환됩니다.
+          크레딧은 판매자(문성재, 개인, 사업자등록 없음)가 직접 판매하며, 결제 처리는 결제대행사인
+          페이앱(PayApp)에 위탁합니다. 결제수단은 신용카드, 계좌이체, 네이버페이, 애플페이,
+          페이코입니다.
         </p>
       </section>
       <section>
@@ -50,12 +43,20 @@ export default function RefundPage() {
       <section>
         <h2>4. 환불 요청 방법</h2>
         <p>
-          <a href="https://paddle.net" target="_blank" rel="noopener noreferrer">
-            paddle.net
-          </a>{" "}
-          또는 Paddle이 보낸 영수증의 링크를 통해 요청하거나,{" "}
-          <a href="mailto:hhmmmteam@gmail.com">hhmmmteam@gmail.com</a>로 요청할 수 있습니다.
+          <a href="mailto:hhmmmteam@gmail.com">hhmmmteam@gmail.com</a>로 환불을 요청해 주세요.
+          판매자가 요청을 확인한 뒤 처리합니다.
         </p>
+      </section>
+      <section>
+        <h2>5. 환불 처리 방법</h2>
+        <ul>
+          <li>정산 전 결제는 결제를 취소해 결제수단으로 금액이 돌아갑니다.</li>
+          <li>
+            정산 후 결제는 판매자가 환불금을 직접 반환합니다. 이 경우 환불금을 받을 계좌 정보를
+            요청드릴 수 있습니다.
+          </li>
+          <li>환불된 결제로 지급된 크레딧은 환불 처리와 함께 회수됩니다.</li>
+        </ul>
       </section>
     </article>
   );

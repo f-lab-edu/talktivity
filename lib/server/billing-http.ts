@@ -2,6 +2,7 @@ import "server-only";
 import { BillingStoreError } from "@/lib/server/billing-store";
 import { apiError } from "@/lib/server/http";
 import { PaddleError } from "@/lib/server/paddle";
+import { PayAppError } from "@/lib/server/payapp";
 import { globalLlmLimit, rateLimit } from "@/lib/server/rate-limit";
 
 const headers = { "Cache-Control": "no-store" } as const;
@@ -35,7 +36,7 @@ export function billingFailure(error: unknown): Response {
       }
     }
   }
-  if (error instanceof PaddleError) {
+  if (error instanceof PaddleError || error instanceof PayAppError) {
     switch (error.code) {
       case "BILLING_UNAVAILABLE":
         return billingError(error.code, "현재 이 계정에서는 결제를 이용할 수 없어요.", 403);
@@ -44,7 +45,7 @@ export function billingFailure(error: unknown): Response {
       case "BILLING_DISABLED":
         return billingError(error.code, "결제 서비스를 준비 중이에요.", 503);
       case "CHECKOUT_FAILED":
-        console.error("Paddle checkout failed");
+        console.error("Payment checkout failed");
         return billingError(error.code, "결제를 시작하지 못했어요.", 502);
       default: {
         const exhaustive: never = error.code;

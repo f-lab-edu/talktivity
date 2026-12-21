@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   authenticatedRequest,
   billingHarness,
+  checkoutInput,
   priceId,
-  transactionId,
   userId,
 } from "./helpers/billing";
 
@@ -39,7 +39,7 @@ describe("구매 가능 상품", () => {
     ]);
     expect(wire.requests.filter((request) => request.url.includes("/prices/"))).toHaveLength(2);
   });
-  it("활성 상품만 정렬된 DB 순서로 가격과 잔액을 반환한다", async () => {
+  it("Paddle은 활성 상품만 정렬된 DB 순서로 가격을 반환한다", async () => {
     wire.products = [
       { price_id: secondPrice, name: "작은 팩", credits: 1, active: true },
       { price_id: priceId, name: "큰 팩", credits: 5, active: true },
@@ -51,37 +51,29 @@ describe("구매 가능 상품", () => {
         : request.url.includes("/prices/")
           ? price("4900")
           : Response.json(-1);
-    const { GET } = await import("../app/api/credits/route");
-    const response = await GET(authenticatedRequest("/api/credits"));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      balance: -1,
-      products: [
-        { priceId: secondPrice, name: "작은 팩", credits: 1, amount: 199, currency: "USD" },
-        { priceId, name: "큰 팩", credits: 5, amount: 4900, currency: "KRW" },
-      ],
-    });
+    const { purchaseProducts } = await import("../lib/server/paddle");
+    expect(await purchaseProducts(userId)).toEqual([
+      { priceId: secondPrice, name: "작은 팩", credits: 1, amount: 199, currency: "USD" },
+      { priceId, name: "큰 팩", credits: 5, amount: 4900, currency: "KRW" },
+    ]);
     const catalogRequest = wire.requests.find((request) => request.url.includes("/products?"));
     expect(catalogRequest && new URL(catalogRequest.url).searchParams.get("order")).toBe(
       "sort.asc,price_id.asc",
     );
     expect(wire.requests.filter((request) => request.url.includes("/prices/"))).toHaveLength(2);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
   it("가격은 상품별로 10분간 캐시하고 만료 시 다시 조회한다", async () => {
     servePrices();
     const { pricedCatalog } = await import("../lib/server/paddle");
     await pricedCatalog();
-    const { GET } = await import("../app/api/credits/route");
-    await GET(authenticatedRequest("/api/credits"));
+    await pricedCatalog();
     vi.advanceTimersByTime(599_999);
-    await GET(authenticatedRequest("/api/credits"));
+    await pricedCatalog();
     expect(wire.requests.filter((request) => request.url.includes("/prices/"))).toHaveLength(1);
     vi.advanceTimersByTime(1);
     wire.respond = (request) =>
       request.url.includes("/prices/") ? price("5900") : Response.json(2);
-    const response = await GET(authenticatedRequest("/api/credits"));
-    expect(await response.json()).toMatchObject({ products: [{ amount: 5900 }] });
+    expect(await pricedCatalog()).toMatchObject([{ amount: 5900 }]);
     expect(wire.requests.filter((request) => request.url.includes("/prices/"))).toHaveLength(2);
   });
   it.each(["PADDLE_ENV", "PADDLE_API_KEY", "PADDLE_WEBHOOK_SECRET"])(
@@ -92,10 +84,9 @@ describe("구매 가능 상품", () => {
       const { pricedCatalog } = await import("../lib/server/paddle");
       expect(await pricedCatalog()).toEqual([]);
       expect(wire.requests).toHaveLength(0);
-      const { GET } = await import("../app/api/credits/route");
-      const response = await GET(authenticatedRequest("/api/credits"));
-      expect(await response.json()).toEqual({ balance: 2, products: [] });
-      expect(wire.requests).toHaveLength(1);
+      const { purchaseProducts } = await import("../lib/server/paddle");
+      expect(await purchaseProducts(userId)).toEqual([]);
+      expect(wire.requests).toHaveLength(0);
     },
   );
   it.each(["http", "network", "invalid"])("가격 조회 %s 실패 상품만 제외한다", async (failure) => {
@@ -115,32 +106,24 @@ describe("구매 가능 상품", () => {
       }
       return request.url.includes("/prices/") ? price("2900") : Response.json(2);
     };
-    const { GET } = await import("../app/api/credits/route");
-    const response = await GET(authenticatedRequest("/api/credits"));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      balance: 2,
-      products: [{ priceId: secondPrice, name: "정상", credits: 2, amount: 2900, currency: "KRW" }],
-    });
+    const { purchaseProducts } = await import("../lib/server/paddle");
+    expect(await purchaseProducts(userId)).toEqual([
+      { priceId: secondPrice, name: "정상", credits: 2, amount: 2900, currency: "KRW" },
+    ]);
     expect(console.warn).toHaveBeenCalled();
     expect(JSON.stringify(vi.mocked(console.warn).mock.calls)).not.toContain("private");
   });
   it("실패한 가격은 캐시하지 않아 다음 요청에서 복구된다", async () => {
     wire.respond = (request) =>
       request.url.includes("/prices/") ? new Response(null, { status: 500 }) : Response.json(2);
-    const { GET } = await import("../app/api/credits/route");
-    expect(await (await GET(authenticatedRequest("/api/credits"))).json()).toEqual({
-      balance: 2,
-      products: [],
-    });
+    const { purchaseProducts } = await import("../lib/server/paddle");
+    expect(await purchaseProducts(userId)).toEqual([]);
     servePrices();
-    expect(await (await GET(authenticatedRequest("/api/credits"))).json()).toMatchObject({
-      products: [{ priceId, amount: 4900 }],
-    });
+    expect(await purchaseProducts(userId)).toMatchObject([{ priceId, amount: 4900 }]);
   });
 });
 
-describe("샌드박스 구매 제한", () => {
+describe("PayApp 구매 제한", () => {
   it.each(["", "invalid", "11111111-1111-4111-8111-111111111111"])(
     "테스터가 아닌 계정은 상품을 볼 수 없고 결제할 수 없다: %s",
     async (ids) => {
@@ -152,31 +135,30 @@ describe("샌드박스 구매 제한", () => {
         products: [],
       });
       const { POST } = await import("../app/api/billing/checkout/route");
-      const response = await POST(authenticatedRequest("/api/billing/checkout", { priceId }));
+      const response = await POST(authenticatedRequest("/api/billing/checkout", checkoutInput));
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ error: { code: "BILLING_UNAVAILABLE" } });
       expect(wire.requests).toHaveLength(1);
     },
   );
-  it.each(["sandbox", "production"])(
-    "허용 계정은 %s에서 상품 조회와 결제가 가능하다",
-    async (env) => {
-      vi.stubEnv("PADDLE_ENV", env);
-      vi.stubEnv("BILLING_TEST_USER_IDS", env === "sandbox" ? ` invalid, ${userId} , ` : "");
-      wire.respond = (request) =>
-        request.url.endsWith("/transactions")
-          ? Response.json({ data: { id: transactionId } })
-          : request.url.includes("/prices/")
-            ? price("4900")
-            : Response.json(2);
-      const { GET } = await import("../app/api/credits/route");
-      expect(await (await GET(authenticatedRequest("/api/credits"))).json()).toMatchObject({
-        products: [{ priceId }],
-      });
-      const { POST } = await import("../app/api/billing/checkout/route");
-      expect((await POST(authenticatedRequest("/api/billing/checkout", { priceId }))).status).toBe(
-        200,
-      );
-    },
-  );
+  it.each(["test", "live"])("허용 계정은 %s에서 상품 조회와 결제가 가능하다", async (env) => {
+    vi.stubEnv("BILLING_MODE", env);
+    vi.stubEnv("BILLING_TEST_USER_IDS", env === "test" ? ` invalid, ${userId} , ` : "");
+    wire.respond = (request) =>
+      request.url.includes("api.payapp.kr")
+        ? new Response("state=1&mul_no=12345&payurl=https://payapp.kr/pay/test")
+        : request.url.includes("/rest/v1/orders")
+          ? request.method === "POST"
+            ? new Response(null, { status: 201 })
+            : Response.json({ id: "11111111-1111-4111-8111-111111111111" })
+          : Response.json(2);
+    const { GET } = await import("../app/api/credits/route");
+    expect(await (await GET(authenticatedRequest("/api/credits"))).json()).toMatchObject({
+      products: [{ id: priceId, amount: 4900, currency: "KRW" }],
+    });
+    const { POST } = await import("../app/api/billing/checkout/route");
+    expect((await POST(authenticatedRequest("/api/billing/checkout", checkoutInput))).status).toBe(
+      200,
+    );
+  });
 });

@@ -2,9 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "properties": {
-    "priceId": {
+    "productId": {
       "type": "string",
-      "pattern": "^pri_[a-z\\d]{26}$"
+      "pattern": "^[a-zA-Z0-9_-]{1,100}$"
+    },
+    "phone": {
+      "type": "string",
+      "pattern": "^01[016789]\\d{7,8}$"
     },
     "posthogId": {
       "type": "string",
@@ -12,7 +16,8 @@
     }
   },
   "required": [
-    "priceId"
+    "productId",
+    "phone"
   ],
   "additionalProperties": false
 }

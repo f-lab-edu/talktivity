@@ -10,7 +10,7 @@ character card with stats, then shares it to KakaoTalk. Goal: 6 of 10 users who 
 input reach the result and share or save it.
 
 The v1 flow remains free. Payments v2 adds a server-only credit ledger, coupons,
-Paddle checkout/webhooks and saved paid reports. Payment UI and live account setup remain
+PayApp checkout/webhooks and saved paid reports. Payment UI and live account setup remain
 out of scope for this backend increment. Storing conversations and KakaoTalk .txt export
 parsing remain out of scope.
 
@@ -63,23 +63,32 @@ All user-facing copy is Korean. Mobile-first: content column `max-w-[480px] mx-a
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Keep the existing coming-soon dialog on paid cards; login is disabled |
 | `SUPABASE_SECRET_KEY` | Profile API returns 503; analysis and sharing remain available |
 | `REPORT_SYSTEM_PROMPT` | Warn once and generate the deterministic paid report mock, like a missing LLM provider key |
-| `PADDLE_ENV` (`sandbox`/`production`), `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET` | Checkout returns 503 `BILLING_DISABLED`; credits, coupons and reports remain available. Webhooks require their secret, otherwise return 503. Products and credit quantities are stored in the server-only `products` table. |
-| `BILLING_TEST_USER_IDS` | Comma-separated UUID allowlist for sandbox purchasing; defaults to no users. Production has no user restriction. |
+| `BILLING_MODE` (`off`/`test`/`live`) | Server-only. Unset or missing PayApp credentials mean `off`: `products: []` (UI shows "coming soon"), checkout returns 503. `test`: only `BILLING_TEST_USER_IDS` can buy, others get `products: []`. `live`: every signed-in user. |
+| `PAYAPP_USERID`, `PAYAPP_LINKKEY`, `PAYAPP_LINKVAL`, `PAYAPP_REQUESTKEY` | PayApp merchant ID, link key/value and request key (webhook `hash` verification). Server-only; credits, coupons and reports work without them. |
+| `PAYAPP_PAY_TYPES` | Allowed payment methods, default `card,rbank,naverpay,applepay,payco` (credit card, bank transfer, Naver Pay, Apple Pay, PAYCO). |
+| `BILLING_TEST_USER_IDS` | Comma-separated UUID allowlist for `test` mode; defaults to no users. |
 
-`GET /api/credits` returns `{ balance, products: [{ priceId, name, credits, amount, currency }] }`.
-Only active products are listed, ordered by `sort`, then `price_id`. Paddle prices are cached per
-instance and price for ten minutes. `amount` is an integer in the currency's minor unit (KRW: won,
-USD: cents). Missing Paddle configuration or a sandbox user outside the allowlist yields `products: []`;
-an unavailable price is omitted without failing the balance response.
-`POST /api/billing/checkout` accepts `{ priceId, posthogId? }` (`posthogId` at most 200 characters).
-An unknown or inactive product returns 400 `PRODUCT_NOT_FOUND`; a sandbox non-tester receives
-403 `BILLING_UNAVAILABLE`.
+`GET /api/credits` returns `{ balance, products: [{ id, name, credits, amount, currency }] }`.
+Only active products are listed, ordered by `sort`. The price (`amount`, KRW won) comes from the
+server-side `products` table, never from the client. `BILLING_MODE` `off`, or `test` for a user outside
+the allowlist, yields `products: []`; the UI decides "coming soon" only from that empty list.
 
-Newly applied purchases capture `payment_success { credits, amount, currency }`, using the completed
-transaction's total in minor units. Newly applied refunds capture `refund_processed { credits }`.
-Both use `custom_data.posthogId` as the distinct ID and existing PostHog key/host configuration.
-Refund events without their own `custom_data.posthogId` skip capture; no extra Paddle lookup is made.
-Capture has a three-second timeout, never changes webhook acknowledgments, and is not retried on replay.
+PayApp flow: `POST /api/billing/checkout` accepts `{ productId, phone, posthogId? }`, strips spaces
+and hyphens from `phone`, and requires a Korean mobile number matching `^01[016789]\d{7,8}$`.
+It creates an `orders` row and calls PayApp `payrequest` from the server (with `recvphone`,
+`feedbackurl`, `var1` = order id, `checkretry=y`, without `requestdate` or `hash`).
+The phone is passed only to PayApp for payment processing and is never stored by the service
+(`orders.phone` remains null). The API returns `{ payUrl }`; the browser then moves to
+`payurl`. An unknown or inactive product returns 400 `PRODUCT_NOT_FOUND`; `off` or a non-tester
+receives 503/403. Payment success is decided only by the webhook, never by the return page.
+
+`POST /api/billing/payapp-webhook` (form-encoded) verifies `userid`, `linkkey`, `linkval` and the
+order amount, and requires a 14-digit `responsedate` and `hash = sha256(userid + responsedate + requestkey)`
+with constant-time hash comparison, then branches on `pay_state`: `4` grants credits atomically
+(idempotent by `mul_no`); `9`/`64`/`70`/`71` revoke the purchase's credits; `8`/`32` cancel the
+unpaid order; anything else is ignored. It answers `SUCCESS`, or `FAIL` on a storage error so PayApp
+retries. Refunds: cancel before settlement (`paycancel`), after settlement the seller returns the
+money (`paycancelreq`); the resulting webhook revokes the credits.
 
 Provide `.env.example` documenting all of them. Default models: pick the current cheap tier
 for each provider (Anthropic Haiku-class, OpenAI mini-class) and allow override via `LLM_MODEL`.
@@ -236,15 +245,15 @@ Flow: rate limit (analyze: 3 req / 10 min per IP; example: 10 req / 10 min, coun
 
 ## Payments v2 REST APIs
 
-All seven endpoints return `Cache-Control: no-store`. Except the signed Paddle webhook,
+All eight endpoints return `Cache-Control: no-store`. Except the PayApp webhook,
 each uses the existing ES256 Bearer/JWKS authentication; missing Supabase environment
 returns 503 `AUTH_DISABLED`, missing/invalid authentication returns 401.
 
 | Method and path | Request and response |
 |---|---|
 | `GET /api/credits` | `{ balance }`, including negative balances after refunds |
-| `POST /api/billing/checkout` | `{ posthogId?: string <=200 }` → `{ transactionId }`; server supplies authenticated `custom_data.userId`, catalog price and quantity 1 |
-| `POST /api/billing/webhook` | Raw request text + `Paddle-Signature`, HMAC-SHA256 with default five-second tolerance → `{ received: true }`; invalid signature 401, successful or ignored event 200, storage failure 500 for Paddle retries |
+| `POST /api/billing/checkout` | `{ productId, phone, posthogId?: string <=200 }` → `{ payUrl }`; phone is normalized and validated as above, invalid input returns 400 `INVALID_INPUT`; server supplies the authenticated user, DB price and quantity 1 |
+| `POST /api/billing/payapp-webhook` | PayApp form fields (`userid`, `linkkey`, `linkval`, `responsedate`, `hash`, `mul_no`, `price`, `pay_state`, `var1`) → plain `SUCCESS`; failed verification is not processed, storage failure `FAIL` for retry |
 | `POST /api/coupons/redeem` | `{ code }` → `{ credited, balance }`; trim, uppercase and remove whitespace before validation (`A-Z`, digits, hyphens, 4–32 chars); 5 attempts / 10 minutes per user ID |
 | `POST /api/reports` | Analyze request → `{ report: { id, content, createdAt }, balance }`; balance check before LLM, 3 attempts / 10 minutes per user ID, shared global LLM cap, PII masking, generation, atomic DB save and debit |
 | `GET /api/reports` | `{ reports: [{ id, headline, createdAt }] }`, own reports only, newest first, limit 50 |
@@ -257,8 +266,7 @@ Generation uses analyzer provider/model configuration and the same two-attempt d
 mock fallback. A successful saved report consumes exactly one credit; a save failure saves
 neither report nor debit.
 
-`lib/core/billing/` owns catalog parsing, coupon normalization, webhook decisions, signature
-verification, paid report validation and prompt-message construction. Server adapters own
+`lib/core/billing/` owns catalog parsing, coupon normalization, webhook decisions, paid report validation and prompt-message construction. Server adapters own
 environment access and a shared secret-key Supabase client. System prompt text lives only in
 ignored `docs/local/prompts/*.md` and private environment variables.
 
@@ -272,8 +280,7 @@ inserts and debits. Coupon rows are locked during redemption. No original conver
 stored in any billing table. Create promotional coupons by SQL insert; no admin UI is added.
 
 Generated JSON Schema contracts in `contracts/` cover credits, checkout, coupon redemption,
-paid reports, report responses and report lists. `tests/golden/paddle-signature.json` contains
-portable UTF-8 signature vectors. `bun run test` stays Docker-free; `bun run test:db` starts
+paid reports, report responses and report lists. `bun run test` stays Docker-free; `bun run test:db` starts
 an isolated Postgres 17 container on localhost:54329, emulates Supabase default privileges,
 applies migrations, tests permissions/idempotency/concurrency, then tears down.
 
@@ -340,7 +347,11 @@ Persist the last result in `sessionStorage` so refresh on the result step keeps 
 Static server components `app/privacy`, `app/terms` and `app/refund` (개인정보처리방침, 이용약관,
 환불정책; effective 2026-11-21) share `app/styles/legal.css`. The root layout footer links to all three
 and shows the contact email (hhmmmteam@gmail.com). Seller is the individual "문성재 (Moon Sungjae)"
-(no postal address published); Paddle is the Merchant of Record. Refund rule: unused credits are fully
+(no business registration, no postal address published) who sells directly; payment processing is
+entrusted to PayApp (페이앱, 결제대행; credit card, bank transfer, Naver Pay), listed in the privacy
+policy as a payment-processing trustee. Refunds are requested by email: before settlement the payment
+is cancelled, after settlement the seller returns the money, and the refunded payment's credits are
+revoked. Refund rule: unused credits are fully
 refundable within 7 days of purchase; credits spent on a report are withdrawal-restricted (전자상거래법
 제17조 제2항 제5호) unless the content differs from the advertisement (제17조 제3항). The pre-purchase
 notice with a `/refund` link renders under the buy button in `components/paywall-card.tsx` (checkout

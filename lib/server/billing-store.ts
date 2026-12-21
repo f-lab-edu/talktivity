@@ -34,13 +34,15 @@ export async function creditBalance(userId: string): Promise<number> {
 export async function billingCatalog() {
   const { data, error } = await supabaseAdmin()
     .from("products")
-    .select("price_id, name, credits, active")
+    .select("id, amount, price_id, name, credits, active")
     .order("sort", { ascending: true })
     .order("price_id", { ascending: true });
   if (error) throw storeError(error);
   return z
     .array(
       z.object({
+        id: z.string(),
+        amount: z.number().int().min(1000).max(2147483647).nullable(),
         price_id: z.string().startsWith("pri_"),
         name: z.string(),
         credits: z.number().int().positive().max(2147483647),
@@ -49,6 +51,8 @@ export async function billingCatalog() {
     )
     .parse(data)
     .map((row) => ({
+      id: row.id,
+      amount: row.amount,
       priceId: row.price_id,
       name: row.name,
       credits: row.credits,

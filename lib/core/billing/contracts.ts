@@ -1,7 +1,16 @@
 import { z } from "zod";
-import { priceIdSchema, transactionIdSchema } from "./catalog";
 import { paidReportSchema } from "./paid-report";
 
+export const productIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
+export const payUrlSchema = z.url().refine((value) => {
+  const url = new URL(value);
+  return (
+    url.protocol === "https:" &&
+    !url.username &&
+    !url.password &&
+    (url.hostname === "payapp.kr" || url.hostname.endsWith(".payapp.kr"))
+  );
+});
 export const minorAmountSchema = z
   .string()
   .regex(/^\d+$/)
@@ -14,7 +23,7 @@ export const creditsResponseSchema = z
     products: z.array(
       z
         .object({
-          priceId: priceIdSchema,
+          id: productIdSchema,
           name: z.string(),
           credits: z.number().int().positive(),
           amount: z
@@ -29,13 +38,18 @@ export const creditsResponseSchema = z
     ),
   })
   .strict();
+export const checkoutPhoneSchema = z
+  .string()
+  .overwrite((value) => value.replace(/[\s-]/g, ""))
+  .regex(/^01[016789]\d{7,8}$/, "휴대폰 번호를 확인해 주세요.");
 export const checkoutRequestSchema = z
   .object({
-    priceId: priceIdSchema,
+    productId: productIdSchema,
+    phone: checkoutPhoneSchema,
     posthogId: z.string().max(200).optional(),
   })
   .strict();
-export const checkoutResponseSchema = z.object({ transactionId: transactionIdSchema }).strict();
+export const checkoutResponseSchema = z.object({ payUrl: payUrlSchema }).strict();
 export const storedReportSchema = z
   .object({
     id: z.uuid(),

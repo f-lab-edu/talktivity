@@ -77,7 +77,10 @@ export default async function PricingPage() {
             않습니다.
           </li>
           <li>구매일부터 7일 이내에 사용하지 않은 크레딧은 전액 환불합니다.</li>
-          <li>모든 결제는 Paddle.com이 판매기록자(Merchant of Record)로서 처리합니다.</li>
+          <li>
+            판매자가 직접 판매하며, 결제 처리는 결제대행사인 페이앱(PayApp)에 위탁합니다. 결제수단은
+            신용카드, 계좌이체, 네이버페이, 애플페이, 페이코입니다.
+          </li>
           <li>
             자세한 기준은 <Link href="/terms">이용약관</Link>과 <Link href="/refund">환불정책</Link>
             을 확인해 주세요.
